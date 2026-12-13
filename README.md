@@ -30,7 +30,7 @@ validator dan tabel CLI, Act 4: unit test) lalu digabungkan ke
   folder tujuan secara otomatis.
 - Pesan kesalahan yang ramah pengguna (`src/error_handler.py`).
 - Unit test dengan pytest di folder `tests/`.
-- CI Jenkins melalui `Jenkinsfile` (lihat bagian 6).
+- CI Jenkins melalui `Jenkinsfile` (lihat bagian 9).
 
 ## 3. Struktur proyek
 
@@ -58,20 +58,47 @@ devasc-jk4-ip-info/
     └── test_validator.py
 ```
 
-## 4. Instalasi
+## 4. Prasyarat
 
-Butuh Python 3.10 atau lebih baru. Dari root proyek:
+- Python 3.10 atau lebih baru
+- `pip`
+- Koneksi internet untuk memanggil API informasi IP
+  (validasi dan unit test tidak membutuhkan koneksi)
+
+## 5. Instalasi
 
 ```bash
+git clone https://github.com/fahmi0812/devasc-jk4-ip-info.git
+cd devasc-jk4-ip-info
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+```
+
+Di Windows, aktivasi virtual environment:
+
+```powershell
+.venv\Scripts\Activate.ps1
 ```
 
 `requirements.txt` berisi dependensi proyek, yaitu `requests` dan
 `pytest`.
 
-## 5. Cara penggunaan
+## 6. Konfigurasi
 
-### 5.1 CLI `main.py`
+Konfigurasi dibaca dari environment variable; semua bersifat opsional:
+
+| Variable          | Default                  | Keterangan                |
+| ----------------- | ------------------------ | ------------------------- |
+| `IP_API_BASE_URL` | `https://ipapi.co`       | Base URL layanan IP info. |
+| `IP_API_KEY`      | kosong                   | API key bila diperlukan.  |
+| `IP_API_TIMEOUT`  | `5`                      | Timeout request (detik).  |
+
+Jangan commit berkas `.env` atau API key asli ke repository.
+
+## 7. Cara penggunaan
+
+### 7.1 CLI `main.py`
 
 Jalankan CLI dari root proyek dengan satu atau lebih alamat IP:
 
@@ -104,24 +131,11 @@ menghentikan pemrosesan IP lainnya. Exit code CLI:
   diambil informasinya).
 - `2`: ekspor berkas gagal.
 
-### 5.2 API client
+### 7.2 Validator, API client, tabel, dan ekspor (sebagai library)
 
 ```python
-from src.api_client import get_ip_info, get_multiple_ip_info
-
-info = get_ip_info("8.8.8.8")
-# {'ip': '8.8.8.8', 'country': ..., 'city': ..., 'org': ..., 'isp': ...}
-
-batch = get_multiple_ip_info(["8.8.8.8", "999.1.1.1", "1.1.1.1"])
-# IP tidak valid menghasilkan {'ip': ..., 'error': ...} tanpa
-# menghentikan pemrosesan IP lain.
-```
-
-Timeout request dapat diatur, misalnya `get_ip_info("8.8.8.8", timeout=10)`.
-
-### 5.3 Validator
-
-```python
+from src.api_client import fetch_batch_ip_info
+from src.cli_output import export_results, render_ip_table
 from src.validator import validate_ip, validate_ips
 
 validate_ip("8.8.8.8")
@@ -137,43 +151,28 @@ validate_ips(["8.8.8.8", "bukan-ip"])
 # [{'ip': '8.8.8.8', 'is_valid': True, 'version': 'IPv4', 'error': None},
 #  {'ip': 'bukan-ip', 'is_valid': False, 'version': None,
 #   'error': 'Format alamat IP tidak valid: bukan-ip'}]
+
+results = fetch_batch_ip_info(["8.8.8.8", "999.1.1.1"], timeout=10)
+print(render_ip_table(results))
+export_results(results, "hasil/ip_info.json")
+export_results(results, "hasil/ip_info.csv")
 ```
 
 Validator menolak string kosong, spasi di tengah alamat, notasi
 CIDR (misalnya `192.168.1.0/24`), dan zone identifier IPv6
 (misalnya `fe80::1%eth0`).
 
-### 5.4 Tabel CLI
+## 8. Contoh output
 
-```python
-from src.api_client import get_multiple_ip_info
-from src.cli_output import format_ip_table, print_ip_table
-
-results = get_multiple_ip_info(["8.8.8.8", "999.1.1.1"])
-print_ip_table(results)
-# atau ambil string-nya saja:
-teks_tabel = format_ip_table(results)
+```text
++---------------+---------+----------------+---------------+----------------+---------+
+| IP            | Version | Country        | City          | Organization   | Status  |
++---------------+---------+----------------+---------------+----------------+---------+
+| 8.8.8.8       | IPv4    | United States  | Mountain View | Google LLC     | success |
++---------------+---------+----------------+---------------+----------------+---------+
 ```
 
-Kolom tabel: `No`, `IP`, `Status`, `Negara`, `Kota`, `Organisasi`,
-`ISP`, `Keterangan`. Baris yang gagal ditandai `GAGAL` dengan pesan
-kesalahan pada kolom `Keterangan`.
-
-### 5.5 Ekspor JSON/CSV
-
-```python
-from src.cli_output import export_results
-
-export_results(results, "hasil/ip_info.json")
-export_results(results, "hasil/ip_info.csv")
-export_results(results, "hasil/ip_info.txt", file_format="csv")
-```
-
-Format ditentukan dari `file_format` bila diberikan, atau dari
-ekstensi berkas (`.json` / `.csv`). Folder tujuan dibuat otomatis
-bila belum ada.
-
-## 6. CI (Jenkins)
+## 9. CI (Jenkins)
 
 Pipeline CI didefinisikan di `Jenkinsfile` dengan stage berikut:
 
@@ -191,7 +190,7 @@ Setelah pipeline selesai (`post`), Jenkins mempublikasikan laporan
 JUnit dari `reports/junit.xml` dan mengarsipkan berkas laporan
 tersebut sebagai artifact.
 
-## 7. Pengujian
+## 10. Pengujian
 
 Dari root proyek:
 
@@ -213,15 +212,27 @@ Test yang tersedia:
 Rencana pengujian dan refleksi Act 4 ada di
 `docs/Prompt_4_Test_Plan_Refleksi_Slide.md`.
 
-## 8. Kontributor
+Rencana pengujian:
+
+| ID    | Skenario                           | Input               | Hasil yang diharapkan          |
+| ----- | ---------------------------------- | ------------------- | ------------------------------ |
+| TC-01 | IPv4 valid                         | `8.8.8.8`           | `(True, "IPv4", None)`         |
+| TC-02 | IPv6 valid                         | `2001:4860::8888`   | `(True, "IPv6", None)`         |
+| TC-03 | IPv4 tidak valid                   | `999.1.1.1`         | `(False, None, <pesan error>)` |
+| TC-04 | String kosong                      | `""`                | `(False, None, <pesan error>)` |
+| TC-05 | Input bukan string                 | `123`               | `(False, None, <pesan error>)` |
+| TC-06 | Batch berisi IP valid dan invalid  | `["8.8.8.8", "x"]`  | Hasil valid dan error terpisah |
+| TC-07 | Ekspor hasil ke JSON dan CSV       | Hasil batch contoh  | Berkas terbentuk dan terbaca   |
+
+## 11. Kontributor
 
 Daftar kontributor dan kontribusi masing-masing anggota dicatat di
 [`CONTRIBUTORS.md`](CONTRIBUTORS.md).
 
-## 9. Catatan
+## 12. Kontribusi, branch, dan keamanan
 
-- Pengambilan informasi IP membutuhkan koneksi internet ke
-  ipapi.co; validasi dan unit test validator tidak membutuhkan
-  jaringan.
+- Gunakan branch fitur terpisah dan buat pull request ke `main`.
+- Branch `main` dilindungi; perubahan masuk melalui pull request.
+- Jangan commit `.env`, API key, token, password, atau data sensitif.
 - Alamat IP privat (misalnya `192.168.1.1`) valid secara format,
   tetapi layanan eksternal mungkin tidak memiliki data lokasinya.
